@@ -173,6 +173,9 @@ def marked_rel_paths(conn: sqlite3.Connection) -> list[str]:
     return [r["rel_path"] for r in rows]
 
 
+RECENT_ACTIVE_DAYS = 4
+
+
 def get_stats(conn: sqlite3.Connection) -> dict:
     """Aggregate library/viewing/pending-action counts for the stats page."""
     total = conn.execute("SELECT COUNT(*) FROM photos").fetchone()[0]
@@ -189,6 +192,14 @@ def get_stats(conn: sqlite3.Connection) -> dict:
     total_displays = conn.execute(
         "SELECT COALESCE(SUM(display_count), 0) FROM photos"
     ).fetchone()[0]
+    # Photos shown over the last N "active" days (days on which at least one
+    # photo was shown), per day. Only last_displayed is stored, so a photo shown
+    # on several of those days counts once, on the latest; the total is exact.
+    recent_by_day = conn.execute(
+        "SELECT substr(last_displayed, 1, 10) AS d, COUNT(*) AS n FROM photos "
+        "WHERE last_displayed IS NOT NULL GROUP BY d ORDER BY d DESC LIMIT ?",
+        (RECENT_ACTIVE_DAYS,),
+    ).fetchall()
     marked_for_delete = conn.execute(
         "SELECT COUNT(*) FROM photos WHERE marked_for_delete = 1"
     ).fetchone()[0]
@@ -205,6 +216,9 @@ def get_stats(conn: sqlite3.Connection) -> dict:
         "never_shown": never_shown,
         "shown": total - never_shown,
         "total_displays": total_displays,
+        "recent_active_days": RECENT_ACTIVE_DAYS,
+        "recent_by_day": [(r["d"], r["n"]) for r in recent_by_day],
+        "recent_shown": sum(r["n"] for r in recent_by_day),
         "marked_for_delete": marked_for_delete,
         "private": private,
         "pending_rotate_ops": pending_rotate_ops,

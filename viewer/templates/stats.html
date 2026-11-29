@@ -35,7 +35,16 @@
       <tr><th>Never shown</th><td>{{ stats.never_shown }}</td></tr>
       <tr><th>Shown at least once</th><td>{{ stats.shown }}</td></tr>
       <tr><th>Total displays</th><td>{{ stats.total_displays }}</td></tr>
+      <tr><th>Shown in last {{ stats.recent_active_days }} active days</th><td>{{ stats.recent_shown }}</td></tr>
     </table>
+    {% if stats.recent_by_day %}
+    <table>
+      <tr><th>Date</th><th>Photos</th></tr>
+      {% for day, n in stats.recent_by_day %}
+      <tr><td>{{ day }}</td><td>{{ n }}</td></tr>
+      {% endfor %}
+    </table>
+    {% endif %}
   </section>
 
   <section>
