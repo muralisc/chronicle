@@ -72,8 +72,14 @@ html, body {
   transition: opacity 0.4s ease;
   z-index: 2;              /* above the nav click zones */
 }
-body:hover #overlay,
-#overlay.show { opacity: 1; }   /* show on touch/move; phones get it via .show */
+#overlay.show { opacity: 1; }   /* phones get it via .show (tap) */
+@media (hover: hover) {
+  body:hover #overlay { opacity: 1; }   /* iOS keeps :hover "stuck" after a tap, so mouse only */
+}
+@media (hover: none) {
+  /* While hidden, don't let an invisible button swallow a tap (e.g. Delete). */
+  #overlay:not(.show) { pointer-events: none; }
+}
 
 /* Independent of #overlay: visible by default, toggled via #caption-toggle-btn. */
 #caption {
@@ -131,6 +137,34 @@ body:hover #overlay,
   border-color: #8e5cd9;
 }
 #caption-toggle-btn[aria-pressed="false"] { opacity: 0.5; }
+
+/* Phones (e.g. iPhone 16, 393px wide): seven 8rem buttons in one non-wrapping
+   row overflowed off the left edge. Use a compact 4-column grid on a solid bar,
+   clear of the home indicator. */
+@media (max-width: 700px) {
+  #overlay {
+    justify-content: center;
+    padding: 0.6rem 0.6rem calc(0.6rem + env(safe-area-inset-bottom));
+    background: rgba(0, 0, 0, 0.8);
+    z-index: 3;            /* sit above the caption, which shares the bottom edge */
+  }
+  #controls {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.5rem;
+    width: 100%;
+  }
+  .btn {                 /* plain .btn so the pressed Delete/Private colours still win */
+    min-width: 0;
+    font-size: 1rem;
+    padding: 0.75rem 0.2rem;
+    background: rgba(255, 255, 255, 0.08);
+  }
+  #caption {
+    font-size: 1.1rem;
+    padding: 0.8rem 1rem calc(0.8rem + env(safe-area-inset-bottom));
+  }
+}
 
 #empty {
   position: fixed;
