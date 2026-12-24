@@ -124,8 +124,11 @@ systemctl --user enable --now photoframe-kiosk.service
 loginctl enable-linger "$USER"   # so the units run without an active login
 ```
 
-The existing `raspberrypi-rtc` timer governs the Pi's on/off hours (it halts
-8pm–midnight and wakes it), so no sleep logic lives here.
+The timer in [`pi-catnap`](https://github.com/muralisc/pi-catnap) (formerly
+`raspberrypi-rtc`) governs the Pi's on/off hours, so no sleep logic lives here.
+From midnight to 19:30 it halts the Pi every 30 minutes and wakes it 10 minutes
+later. From 20:00 to midnight the Pi stays on. It needs a Pi 5, for the built-in
+clock that can wake it.
 
 ## Icon
 
