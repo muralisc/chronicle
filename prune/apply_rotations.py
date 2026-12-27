@@ -13,9 +13,9 @@ regenerates it with the new orientation baked in (2encode has no --force
 flag; it only (re)encodes files that don't already exist at the destination).
 
 Source is recovered the same way as ``delete_marked.py``: globbing
-``<basename-without-ext>*`` in the mirrored relative dir. Paths are stored
-relative to $CONVERTED so the same rows resolve on either machine. That glob
-also catches same-stem sidecars (e.g. a RawTherapee ``.pp3`` next to a
+the mirrored relative dir, but only for the exact same stem (any extension).
+Paths are stored relative to $CONVERTED so the same rows resolve on either
+machine. That also catches same-stem sidecars (e.g. a RawTherapee ``.pp3`` next to a
 ``.CR3``); when it returns more than one match, each is checked with
 ``exiftool -MIMEType`` and only real images count towards "ambiguous source"
 -- sidecars are reported (for debugging) but otherwise ignored.
@@ -78,15 +78,18 @@ def _now_iso() -> str:
 
 
 def _resolve(rel_path, converted_root, source_root):
-    """Return (converted_path, [source_matches]) for one rel_path."""
+    """Return (converted_path, [source_matches]) for one rel_path.
+
+    Matches the exact stem, as 2encode names its output: IMG_1.jpg must never
+    resolve to IMG_10.jpg or IMG_1__01.jpg."""
     rel = Path(rel_path)
     converted = converted_root / rel
     src_dir = source_root / rel.parent
     stem = rel.stem
     matches = []
     if src_dir.is_dir():
-        pattern = globmod.escape(stem) + "*"
-        matches = sorted(p for p in src_dir.glob(pattern) if p.is_file())
+        pattern = globmod.escape(stem) + ".*"
+        matches = sorted(p for p in src_dir.glob(pattern) if p.stem == stem and p.is_file())
     return converted, matches
 
 
@@ -128,13 +131,15 @@ def _pending_rotations_from_db(db_path):
 
 
 def _read_orientation(path):
-    """Current numeric EXIF Orientation of ``path`` (1 if absent/unreadable)."""
+    """Current numeric EXIF Orientation of ``path`` (1 if absent/unreadable).
+
+    Some phones write 0, which EXIF does not define; browsers show it as 1."""
     proc = subprocess.run(
         ["exiftool", "-n", "-s3", "-Orientation", str(path)],
         capture_output=True, text=True,
     )
     out = proc.stdout.strip()
-    return int(out) if out.isdigit() else 1
+    return int(out) if out.isdigit() and out != "0" else 1
 
 
 def _write_orientation(path, code):
