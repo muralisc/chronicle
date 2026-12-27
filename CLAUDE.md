@@ -134,6 +134,20 @@ M1  sync/sync-converted push            --delete propagates removals + reindexes
 - **A pending `auto` row is the wanted end state** (JSON look, or `null` for off), at
   most one per photo. `clear-ops` copies it to `photos.auto_applied`, which tells
   the viewer the file already has the look, so it isn't previewed or measured twice.
+- **Recipe `auto-1`, and why:** levels ignore 0.5% of pixels at each end, 80% of the
+  way to full range, capped at 8% (black) and 15% (white); midtones lift the median
+  towards 0.46, never darken, at most +45%; colour up to +25%, less for photos that
+  are already colourful. One recipe for all photos, since it adapts to each. It was
+  tuned on a set of mostly night shots, where the midtone cap decides the result:
+  revisit it with daylight photos. Left out on purpose: manual sliders (tried,
+  not wanted), auto white balance (ruins sunsets and warm indoor light), sharpening
+  and local contrast. ImageMagick's `-normalize`/`-auto-gamma` were not used because
+  they have no caps and don't report values to preview or store.
+- **Idea, not done: better standard conversion of RAW files.** `2encode --converter
+  rawtherapee` passes no processing profile, which probably gives a flat result; a
+  profile with Auto-Matched Tone Curve should come closer to the camera's own JPEG.
+  Changing the standard conversion affects photos that already have Auto numbers,
+  which were measured on the old one.
 - **`dedupe/` duplicates the exact-stem `_resolve`/`_is_image_file` helper and
   the `RAW_EXTS` constant a third time** (`delete_marked.py` and
   `apply_rotations.py` already each have their own copy) rather than
@@ -167,6 +181,18 @@ dedupe/venv/bin/python dedupe/purge_duplicates.py --help
 viewer/env/bin/python  viewer/cli.py select --n 5 --date 2026-06-26
 bash -n sync/sync-converted
 ```
+
+Things that are easy to trip over:
+
+- The host serves `viewer/static/` straight from its checkout, but templates and
+  Python only change on a restart: new JS can run against an old page and API.
+- Over a non-interactive ssh, `exiftool` may be missing from `PATH` on M1 (Arch puts
+  it in `/usr/bin/vendor_perl`).
+- `sync-converted push` mirrors with `--delete`. Read its dry run: a large deletion
+  count is expected after a dedupe purge or a renamed source folder, otherwise not.
+- To test a cycle safely, copy a few photos and the DB (sqlite backup API) to a temp
+  dir and point `CONVERTED`, `SOURCE`, `PHOTOFRAME_DB`, `PHOTOFRAME_PORT` and the
+  `CHRONICLE_*` variables at it.
 
 There is no test suite; verify changes by running the relevant `--help`/dry-run
 (`-n` / `--dry-run` / preview) and, for the viewer, `cli.py select`.
