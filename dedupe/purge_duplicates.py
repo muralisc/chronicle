@@ -36,21 +36,26 @@ def _now_iso() -> str:
 
 
 def _resolve(rel_path, converted_root, source_root):
-    """Return (converted_path, [source_matches]) for one rel_path."""
+    """Return (converted_path, [source_matches]) for one rel_path.
+
+    Matches are the files with exactly this stem (IMG_1.CR3, IMG_1.pp3) plus
+    sidecars named after them (IMG_1.CR3.pp3, IMG_1.CR3.chronicle.json). Never
+    a longer name such as IMG_10.jpg or IMG_1__01.jpg: those are other photos."""
     rel = Path(rel_path)
     converted = converted_root / rel
     src_dir = source_root / rel.parent
     matches = []
     if src_dir.is_dir():
-        pattern = globmod.escape(rel.stem) + "*"
-        matches = sorted(p for p in src_dir.glob(pattern) if p.is_file())
+        files = [p for p in src_dir.glob(globmod.escape(rel.stem) + ".*") if p.is_file()]
+        exact = tuple(p.name + "." for p in files if p.stem == rel.stem)
+        matches = sorted(p for p in files if (p.name + ".").startswith(exact))
     return converted, matches
 
 
 def _is_image_file(path):
     """True if exiftool identifies path's content as an image -- used to tell
     a real source apart from a same-stem sidecar (e.g. RawTherapee's .pp3),
-    which the naive <stem>* glob also matches."""
+    which _resolve also returns."""
     proc = subprocess.run(
         ["exiftool", "-s3", "-MIMEType", str(path)],
         capture_output=True, text=True,

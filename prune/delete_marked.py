@@ -9,12 +9,12 @@ truth. The converted ``.jpg`` is left alone; reconcile it afterwards with
 ``sync/sync-converted push`` (which mirrors with ``--delete``). Pass
 ``--converted-too`` to also delete the converted copy here.
 
-Source is recovered by globbing ``<basename-without-ext>*`` in the mirrored
+Source is recovered by matching the exact filename stem in the mirrored
 relative dir (the source may be .CR3/.HEIC/etc while the converted file is .jpg).
 Paths are stored relative to $CONVERTED so the same rows resolve on either
 machine. Pass ``--marks FILE`` to read rel_paths from a text file instead of a DB.
 
-That glob also catches same-stem sidecars (e.g. a RawTherapee ``.pp3`` next to
+That also catches same-stem sidecars (e.g. a RawTherapee ``.pp3`` next to
 a ``.CR3``); when it returns more than one match, each is checked with
 ``exiftool -MIMEType`` (the one external dependency this otherwise stdlib-only
 tool has) and only real images count towards "ambiguous source" -- once
@@ -53,22 +53,27 @@ def _now_iso() -> str:
 
 
 def _resolve(rel_path, converted_root, source_root):
-    """Return (converted_path, [source_matches]) for one rel_path."""
+    """Return (converted_path, [source_matches]) for one rel_path.
+
+    Matches are the files with exactly this stem (IMG_1.CR3, IMG_1.pp3) plus
+    sidecars named after them (IMG_1.CR3.pp3, IMG_1.CR3.chronicle.json). Never
+    a longer name such as IMG_10.jpg or IMG_1__01.jpg: those are other photos."""
     rel = Path(rel_path)
     converted = converted_root / rel
     src_dir = source_root / rel.parent
     stem = rel.stem
     matches = []
     if src_dir.is_dir():
-        pattern = globmod.escape(stem) + "*"
-        matches = sorted(p for p in src_dir.glob(pattern) if p.is_file())
+        files = [p for p in src_dir.glob(globmod.escape(stem) + ".*") if p.is_file()]
+        exact = tuple(p.name + "." for p in files if p.stem == stem)
+        matches = sorted(p for p in files if (p.name + ".").startswith(exact))
     return converted, matches
 
 
 def _is_image_file(path):
     """True if exiftool identifies ``path``'s content as an image -- used to
     tell a real source apart from a same-stem sidecar (e.g. RawTherapee's
-    ``.pp3``), which the naive ``<stem>*`` glob also matches."""
+    ``.pp3``), which ``_resolve`` also returns."""
     proc = subprocess.run(
         ["exiftool", "-s3", "-MIMEType", str(path)],
         capture_output=True, text=True,

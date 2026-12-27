@@ -155,7 +155,7 @@ def _write_orientation(path, code):
 def _is_image_file(path):
     """True if exiftool identifies ``path``'s content as an image -- used to
     tell a real source apart from a same-stem sidecar (e.g. RawTherapee's
-    ``.pp3``), which the naive ``<stem>*`` glob also matches."""
+    ``.pp3``), which ``_resolve`` also returns."""
     proc = subprocess.run(
         ["exiftool", "-s3", "-MIMEType", str(path)],
         capture_output=True, text=True,
@@ -181,7 +181,7 @@ def _build_plan(db_path, converted_root, source_root, applied_state):
             continue
         _, matches = _resolve(rel_path, converted_root, source_root)
         if len(matches) > 1:
-            # Naive <stem>* glob also picks up same-stem sidecars (e.g. a
+            # _resolve also returns same-stem sidecars (e.g. a
             # RawTherapee .pp3 next to a .CR3) -- only real image files count
             # towards ambiguity.
             image_matches = [m for m in matches if _is_image_file(m)]

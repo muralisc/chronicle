@@ -80,9 +80,9 @@ venv/bin/python apply_auto.py apply              # prompts before writing
   (`--from-db`, default `~/.cache/chronicle/photoframe.sqlite`; `CHRONICLE_MARKS_DB`
   to override) and deletes the matching **source** originals. Stdlib-only aside
   from shelling out to `exiftool`; `CONVERTED`/`SOURCE` env vars set the roots.
-  The source original is recovered by globbing `<stem>*` in the mirrored
+  The source original is recovered by its exact filename stem in the mirrored
   relative dir (it may be `.CR3`/`.HEIC` while the converted file is `.jpg`).
-  That glob can also match a same-stem sidecar (e.g. RawTherapee's `.pp3`); when
+  That can also match a same-stem sidecar (e.g. RawTherapee's `.pp3`); when
   it does, each match is checked with `exiftool -MIMEType` and only real images
   count towards "ambiguous source" -- once resolved, every matched file (image
   + sidecars) is still deleted together. `--marks FILE` reads a text list

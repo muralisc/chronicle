@@ -103,9 +103,9 @@ M1  sync/sync-converted push            --delete propagates removals + reindexes
   path must stay CLI-free; `push` may still `ssh … cli.py index` because that is
   M2 maintaining its *own* DB, not a cross-machine dependency.
 - **Source ↔ converted mapping:** converted is `<stem>.jpg`; the source original
-  is recovered by globbing `<stem>*` in the mirrored relative dir (it may be
+  is recovered by exact stem (never a bare `<stem>*`: `IMG_1*` also hits `IMG_10`) in the mirrored relative dir (it may be
   `.CR3`/`.HEIC`/…). Paths are stored relative to `$CONVERTED` so the same rows
-  resolve on either machine. That glob also catches same-stem sidecars (e.g. a
+  resolve on either machine. That also catches same-stem sidecars (e.g. a
   RawTherapee `.pp3` next to a `.CR3`); when it returns more than one match,
   `delete_marked.py` and `apply_rotations.py` both check each with
   `exiftool -MIMEType` and only count real images (`image/*`) as "ambiguous" —
