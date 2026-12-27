@@ -62,5 +62,5 @@ any decision you've already made for an image that reappears in a new group
 - `find_duplicates.py` -- scan, hash, group; the only writer of `images`/groups
 - `app.py` -- Flask review UI (`templates/review.html`, `static/review.{css,js}`)
 - `purge_duplicates.py` -- mirrors `../prune/delete_marked.py`: deletes SOURCE
-  files for `decision='delete'` members, using the same stem-glob source
+  files for `decision='delete'` members, using the same exact-stem source
   resolution and exiftool-based sidecar/ambiguity check

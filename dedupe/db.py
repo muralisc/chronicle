@@ -123,6 +123,15 @@ def upsert_image(
     return get_image_by_relpath(conn, rel_path)["id"]
 
 
+def update_sources(conn: sqlite3.Connection, changes: list[tuple[int, dict]]) -> None:
+    """Replace the source columns of already-hashed images: [(image_id, fields)]."""
+    conn.executemany(
+        "UPDATE images SET source_ext = ?, source_size = ?, is_raw = ? WHERE id = ?",
+        [(f["source_ext"], f["source_size"], int(f["is_raw"]), image_id) for image_id, f in changes],
+    )
+    conn.commit()
+
+
 def all_images(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute("SELECT * FROM images").fetchall()
 

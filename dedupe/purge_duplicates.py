@@ -9,7 +9,7 @@ with ../prune/3prune-orphaned-converted.py and propagate the removal to the
 Pi with ../sync/sync-converted push (which mirrors with --delete).
 
 This intentionally mirrors ../prune/delete_marked.py almost exactly (same
-stem-glob source resolution, same exiftool-based sidecar/ambiguity check,
+exact-stem source resolution, same exiftool-based sidecar/ambiguity check,
 same --dry-run/--yes/interactive-prompt posture) -- decision='delete' in the
 review UI is not by itself sufficient to delete anything; this script
 re-resolves and re-verifies the source before touching it. On a successful

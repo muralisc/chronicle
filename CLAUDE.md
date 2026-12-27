@@ -134,7 +134,7 @@ M1  sync/sync-converted push            --delete propagates removals + reindexes
 - **A pending `auto` row is the wanted end state** (JSON look, or `null` for off), at
   most one per photo. `clear-ops` copies it to `photos.auto_applied`, which tells
   the viewer the file already has the look, so it isn't previewed or measured twice.
-- **`dedupe/` duplicates the stem-glob `_resolve`/`_is_image_file` helper and
+- **`dedupe/` duplicates the exact-stem `_resolve`/`_is_image_file` helper and
   the `RAW_EXTS` constant a third time** (`delete_marked.py` and
   `apply_rotations.py` already each have their own copy) rather than
   centralizing them — keep doing that if you touch this again; it's an

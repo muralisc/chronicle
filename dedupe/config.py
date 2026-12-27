@@ -18,7 +18,7 @@ CONVERTED = _expand(os.environ.get("CONVERTED", "~/data00/footage_converted"))
 if not CONVERTED.is_dir():
     raise NotADirectoryError(f"CONVERTED is not a valid directory: {CONVERTED}")
 
-# Root of the original images -- resolved via the same stem-glob delete_marked.py
+# Root of the original images -- resolved via the same exact stem delete_marked.py
 # and apply_rotations.py use, and the only thing purge_duplicates.py deletes from.
 SOURCE = _expand(os.environ.get("SOURCE", "~/data00/footage"))
 

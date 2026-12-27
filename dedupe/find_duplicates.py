@@ -22,8 +22,9 @@ larger resolution, then earlier photo_date / lexicographically-first
 rel_path as a final, deterministic tie-break) -- a recommendation only:
 every member starts at decision='pending' until a human decides in the
 review UI (see app.py). Source files are recovered the same way
-prune/delete_marked.py and prune/apply_rotations.py do: globbing
-<stem>* in the mirrored relative source dir.
+prune/delete_marked.py and prune/apply_rotations.py do: by exact filename stem
+in the mirrored relative source dir. They are looked up again on every run, also
+for photos whose hash is already stored, since sources can change on their own.
 
 This tool only ever writes to its own dedupe.sqlite -- it never touches
 $CONVERTED or $SOURCE -- so there is no --dry-run flag; rerun as often as
@@ -35,13 +36,13 @@ Usage:
     find_duplicates.py --threshold 6 -j 8 -v
 """
 
-import glob as globmod
 import hashlib
 import os
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, timedelta
+from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
@@ -66,14 +67,26 @@ def discover_files(converted_root: Path) -> list[Path]:
     return sorted(p for p in converted_root.rglob("*.jpg") if p.is_file())
 
 
-def _glob_matches(rel_path: Path, source_root: Path) -> list[Path]:
-    """Same stem-glob as prune/delete_marked.py's _resolve: <stem>* in the
-    mirrored relative source dir. May include same-stem sidecars."""
-    src_dir = source_root / rel_path.parent
-    if not src_dir.is_dir():
-        return []
-    pattern = globmod.escape(rel_path.stem) + "*"
-    return sorted(p for p in src_dir.glob(pattern) if p.is_file())
+@lru_cache(maxsize=None)
+def _files_by_stem(src_dir: Path) -> dict[str, list[Path]]:
+    """{stem: files} for one source dir, listed once per run."""
+    out: dict[str, list[Path]] = {}
+    if src_dir.is_dir():
+        for p in sorted(src_dir.iterdir()):
+            if p.is_file():
+                out.setdefault(p.stem, []).append(p)
+    return out
+
+
+def _source_matches(rel_path: Path, source_root: Path) -> list[Path]:
+    """Files with exactly this stem in the mirrored relative source dir (never
+    IMG_10 for IMG_1). May include same-stem sidecars."""
+    return _files_by_stem(source_root / rel_path.parent).get(rel_path.stem, [])
+
+
+# Common companions of a photo (Live Photo video, edit sidecars): not worth an
+# exiftool process each, as there are about a thousand of them.
+NON_IMAGE_EXTS = {".mov", ".mp4", ".pp3", ".xmp", ".aae", ".json"}
 
 
 def _is_image_file(path: Path) -> bool:
@@ -89,11 +102,24 @@ def _is_image_file(path: Path) -> bool:
 def resolve_source(rel_path: Path, source_root: Path) -> Optional[Path]:
     """The single unambiguous source image for rel_path, or None if the
     source is missing or ambiguous (matches more than one real image)."""
-    matches = _glob_matches(rel_path, source_root)
+    matches = [
+        m for m in _source_matches(rel_path, source_root)
+        if m.suffix.lower() not in NON_IMAGE_EXTS
+    ]
     if len(matches) <= 1:
         return matches[0] if matches else None
     images = [m for m in matches if _is_image_file(m)]
     return images[0] if len(images) == 1 else None
+
+
+def source_fields(rel_path: Path, source_root: Path) -> dict:
+    """The db columns that describe rel_path's source original."""
+    source = resolve_source(rel_path, source_root)
+    return {
+        "source_ext": source.suffix.lstrip(".").upper() if source else None,
+        "source_size": source.stat().st_size if source else None,
+        "is_raw": bool(source and source.suffix.lower().lstrip(".") in RAW_EXTS),
+    }
 
 
 def hash_one(f: Path, converted_root: Path, source_root: Path, hash_size: int) -> dict:
@@ -106,7 +132,6 @@ def hash_one(f: Path, converted_root: Path, source_root: Path, hash_size: int) -
         phash = imagehash.phash(img, hash_size=hash_size)
     sha256 = hashlib.sha256(f.read_bytes()).hexdigest()
     photo_date = date_from_path(f)
-    source = resolve_source(rel, source_root)
     return {
         "rel_path": str(rel),
         "file_size": stat.st_size,
@@ -116,10 +141,20 @@ def hash_one(f: Path, converted_root: Path, source_root: Path, hash_size: int) -
         "phash": str(phash),
         "sha256": sha256,
         "photo_date": photo_date.strftime("%Y-%m-%d") if photo_date else None,
-        "source_ext": source.suffix.lstrip(".").upper() if source else None,
-        "source_size": source.stat().st_size if source else None,
-        "is_raw": bool(source and source.suffix.lower().lstrip(".") in RAW_EXTS),
+        **source_fields(rel, source_root),
     }
+
+
+def refresh_sources(conn, rows: list, source_root: Path, jobs: int) -> int:
+    """Look up the source again for already-hashed images; returns how many changed."""
+    with ThreadPoolExecutor(max_workers=jobs) as ex:
+        fresh = ex.map(lambda r: source_fields(Path(r["rel_path"]), source_root), rows)
+        changed = [
+            (row["id"], new) for row, new in zip(rows, fresh)
+            if any(row[k] != v for k, v in new.items())
+        ]
+    db.update_sources(conn, changed)
+    return len(changed)
 
 
 def scan(conn, converted_root: Path, source_root: Path, hash_size: int, jobs: int) -> Stats:
@@ -127,14 +162,20 @@ def scan(conn, converted_root: Path, source_root: Path, hash_size: int, jobs: in
     stats = Stats()
 
     to_hash = []
+    unchanged = []
     for f in files:
         rel = str(f.relative_to(converted_root))
         stat = f.stat()
         existing = db.get_image_by_relpath(conn, rel)
         if existing and existing["file_size"] == stat.st_size and existing["mtime"] == stat.st_mtime:
             stats.skipped.append(f)
+            unchanged.append(existing)
             continue
         to_hash.append(f)
+
+    refreshed = refresh_sources(conn, unchanged, source_root, jobs)
+    if refreshed:
+        console.print(f"Updated the source original for {refreshed} already-hashed photo(s).")
 
     if to_hash:
         # PIL/imagehash release the GIL during decode/DCT, so threads give
