@@ -13,7 +13,17 @@ desktop and are pushed with `rsync --delete`.
 | Machine | Has | Runs |
 |---------|-----|------|
 | **M1** desktop (source of truth, not always on) | `footage` + `footage_converted` | `ingest/`, `prune/` (incl. rotate fixes), `sync/sync-converted` |
-| **M2** Pi (always-on viewer) | `footage_converted` only | `viewer/` (`cli.py serve / index`) — also queues delete-marks and rotate ops |
+| **M2** always-on host (a Pi or any small server) | `footage_converted` only | `viewer/` (`cli.py serve / index`) — also queues delete-marks and rotate ops |
+
+M2 can also be split in two. `viewer/` supports two roles, on one machine or on
+separate ones:
+
+| Role | Has | Runs |
+|------|-----|------|
+| **Host** (this is M2) | `footage_converted` + the sqlite DB | the web app, `chronicle-viewer.service` |
+| **Viewer** | nothing: no photos, DB or checkout | Chromium full screen on the host's `/slideshow`, `viewer/kiosk/chronicle-kiosk` |
+
+`sync/` only ever talks to the host. See `viewer/README.md` for setting up each role.
 
 ## The pipeline
 

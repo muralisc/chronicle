@@ -72,14 +72,9 @@ html, body {
   transition: opacity 0.4s ease;
   z-index: 2;              /* above the nav click zones */
 }
-#overlay.show { opacity: 1; }   /* phones get it via .show (tap) */
-@media (hover: hover) {
-  body:hover #overlay { opacity: 1; }   /* iOS keeps :hover "stuck" after a tap, so mouse only */
-}
-@media (hover: none) {
-  /* While hidden, don't let an invisible button swallow a tap (e.g. Delete). */
-  #overlay:not(.show) { pointer-events: none; }
-}
+#overlay.show { opacity: 1; }   /* set on tap or mouse movement, see flashOverlay() */
+/* While hidden, don't let an invisible button swallow a tap (e.g. Delete). */
+#overlay:not(.show) { pointer-events: none; }
 
 /* Independent of #overlay: visible by default, toggled via #caption-toggle-btn. */
 #caption {

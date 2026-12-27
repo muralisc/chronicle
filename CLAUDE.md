@@ -13,8 +13,13 @@ frame. See `README.md` for the user-facing overview.
 - **Two machines:**
   - **M1** = desktop, source of truth, *not always on*. Runs `ingest/`,
     `prune/`, `dedupe/`, `sync/`.
-  - **M2** = Raspberry Pi, always-on viewer, has `footage_converted` only. Runs
-    `viewer/` (`cli.py serve / index`).
+  - **M2** = always-on host (a Pi or any small server), has `footage_converted`
+    only. Runs `viewer/` (`cli.py serve / index`).
+- **`viewer/` has two roles: host and viewer.** The **host** is M2: photos, DB and
+  web app. A **viewer** is only a screen: Chromium in kiosk mode on the host's
+  `/slideshow`, with no photos, DB or checkout. One machine can be both. Never sync
+  photos to a viewer-only machine; where the docs say "the Pi" has the DB or
+  photos, they mean the host.
 - **Delete-marks live only in M2's sqlite DB.** M2 never runs extraction logic;
   M1 pulls a copy of the DB and reads it.
 - **Pending photo-edit operations (currently: rotate fixes) live in the same

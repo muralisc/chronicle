@@ -320,14 +320,39 @@
     else if (ev.key === "ArrowRight") goNext();
   });
 
-  // Reveal the overlay on touch/tap (phones have no hover); auto-hide after a bit.
+  // Reveal the overlay on a tap or mouse movement; auto-hide after a bit. Not done with
+  // CSS :hover, because a touchscreen that emulates a mouse (Raspberry Pi desktop)
+  // leaves the pointer where the last tap was, so :hover would never end.
   let hideTimer = null;
   function flashOverlay() {
     overlay.classList.add("show");
     clearTimeout(hideTimer);
     hideTimer = setTimeout(() => overlay.classList.remove("show"), 4000);
   }
-  document.body.addEventListener("pointerdown", flashOverlay);
+
+  // The tap that reveals the buttons must not also press one (e.g. Delete): an
+  // emulated mouse moves first, so the button is already there when the press lands.
+  let pressArmed = false;
+  document.addEventListener("pointerdown", () => {
+    pressArmed = overlay.classList.contains("show") && performance.now() - shownAt > 300;
+    flashOverlay();
+  }, true);
+  overlay.addEventListener("click", (ev) => {
+    if (pressArmed || ev.detail === 0) return;   // detail 0 = pressed from the keyboard
+    ev.stopPropagation();
+    ev.preventDefault();
+  }, true);
+
+  // Ignore moves that go nowhere: browsers send those when the page changes underneath.
+  let lastX = null, lastY = null;
+  document.addEventListener("pointermove", (ev) => {
+    if (ev.screenX === lastX && ev.screenY === lastY) return;
+    lastX = ev.screenX;
+    lastY = ev.screenY;
+    flashOverlay();
+  });
 
   start();
 })();
+  let shownAt = 0;
+    if (!overlay.classList.contains("show")) shownAt = performance.now();

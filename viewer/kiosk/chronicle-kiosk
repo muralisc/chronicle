@@ -1,0 +1,37 @@
+#!/bin/sh
+# Viewer role: show a chronicle host's slideshow full screen on this machine.
+# Started at desktop login by chronicle-kiosk.desktop.
+#
+# The host's address comes from ~/.config/chronicle-kiosk.conf:
+#   CHRONICLE_URL=http://<host>:5000/slideshow
+#
+# Closing the browser (Alt+F4) leaves the desktop free to use; a crash restarts it.
+# Stop it from another machine with: pkill -x chronicle-kiosk
+conf="${XDG_CONFIG_HOME:-$HOME/.config}/chronicle-kiosk.conf"
+[ -r "$conf" ] && . "$conf"
+url="${CHRONICLE_URL:-http://localhost:5000/slideshow}"
+
+browser=
+trap '[ -n "$browser" ] && kill "$browser" 2>/dev/null; exit 0' TERM INT HUP
+
+while :; do
+    # The host may boot later than this machine: wait for it, however long it takes.
+    until curl -sf -m 5 -o /dev/null "$url"; do sleep 2; done
+
+    # Its own profile, so a normal Chromium window can be used alongside it.
+    chromium \
+        --user-data-dir="$HOME/.local/share/chronicle-kiosk" \
+        --kiosk \
+        --incognito \
+        --no-first-run \
+        --noerrdialogs \
+        --disable-infobars \
+        --disable-session-crashed-bubble \
+        --password-store=basic \
+        --check-for-update-interval=31536000 \
+        "$url" &
+    browser=$!
+    wait "$browser" && exit 0
+    browser=
+    sleep 5
+done

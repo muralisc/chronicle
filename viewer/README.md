@@ -35,6 +35,19 @@ Expected layout of the converted tree (anything else is logged and skipped):
 $CONVERTED/YYYY/YYYY_MM_DD/[<model-subdir>/]<filename>.jpg
 ```
 
+## Roles: host and viewer
+
+| Role | Has | Runs |
+|------|-----|------|
+| **Host** | `$CONVERTED` + the sqlite DB | the web app: `chronicle-viewer.service` |
+| **Viewer** | nothing but Chromium | the host's `/slideshow` full screen: `kiosk/chronicle-kiosk` |
+
+One machine can do both, or an always-on server can be the host while a Pi with a
+screen is only a viewer. A viewer needs no photos, DB, Python or checkout of this
+repo. Marks and rotations made on its screen are saved in the host's DB, like those
+made from a phone. Elsewhere in these docs, "the Pi" having the photos or the DB
+means the host.
+
 ## Pi vs desktop split
 
 | Machine | Has        | Runs                                   |
@@ -100,10 +113,12 @@ CONVERTED=~/data00/footage_converted ./env/bin/python cli.py index
 The marks-pull and source deletion run on the desktop from the `prune/` and
 `sync/` stages — see `../prune/README.md` and the top-level `../README.md`.
 
-## Deploy (systemd user units)
+## Deploy
+
+### Host (systemd user unit)
 
 `chronicle-viewer.service` runs the web app in the background — install it on
-any machine (adjust `Environment=CONVERTED=` first if this host's mount
+the host (adjust `Environment=CONVERTED=` first if this host's mount
 differs from the `~/data00/footage_converted` default):
 
 ```bash
@@ -113,14 +128,41 @@ systemctl --user daemon-reload
 systemctl --user enable --now chronicle-viewer.service
 ```
 
-On the Pi, also install `photoframe-kiosk.service` to launch Chromium once
-the web app answers (it depends on `chronicle-viewer.service` by name, so
+### Viewer (desktop autostart)
+
+`kiosk/chronicle-kiosk` waits for the host to answer, then opens the slideshow full
+screen. It starts with the desktop, so the machine needs a desktop and automatic
+login. On Raspberry Pi OS Lite, add the Raspberry Pi desktop first:
+
+```bash
+sudo apt install --no-install-recommends rpd-wayland-core lightdm chromium curl
+sudo raspi-config    # System Options: boot to the desktop, with automatic login
+```
+
+Then copy the two files from `kiosk/` to the viewer and, from the folder they are in:
+
+```bash
+install -D -m 755 chronicle-kiosk ~/.local/bin/chronicle-kiosk
+install -D -m 644 chronicle-kiosk.desktop ~/.config/autostart/chronicle-kiosk.desktop
+echo 'CHRONICLE_URL=http://<host>:5000/slideshow' > ~/.config/chronicle-kiosk.conf
+```
+
+It starts at the next login. Without the `.conf` file it opens
+`http://localhost:5000/slideshow`, for a machine that is both host and viewer.
+Alt+F4 closes the slideshow and leaves the desktop; `pkill -x chronicle-kiosk` does
+the same over ssh.
+
+### Host and viewer on one machine with a desktop
+
+`photoframe-kiosk.service` launches Chromium in an existing graphical session once
+the local web app answers (it depends on `chronicle-viewer.service` by name, so
 install that first):
 
 ```bash
 cp systemd/photoframe-kiosk.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now photoframe-kiosk.service
+loginctl enable-linger "$USER"   # so it runs without an active login
 loginctl enable-linger "$USER"   # so the units run without an active login
 ```
 

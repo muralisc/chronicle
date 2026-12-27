@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Chronicle slideshow
+Comment=Show the chronicle photo frame full screen
+Exec=sh -c 'exec "$HOME/.local/bin/chronicle-kiosk"'
+Terminal=false
