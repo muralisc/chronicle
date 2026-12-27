@@ -56,7 +56,25 @@ some photos were skipped (ambiguous/missing source) and you want to fix that
 and retry without re-rotating the ones that already succeeded. See
 `apply_rotations.py`'s idempotency note below.
 
+## auto cycle (same pulled DB; can be combined with the rotate cycle)
+
+```bash
+../sync/sync-converted pull-marks
+venv/bin/python apply_auto.py list
+venv/bin/python apply_auto.py apply              # prompts before writing
+../ingest/venv/bin/python ../ingest/2encode-images-for-viewing.py \
+    -s ~/data00/footage -d ~/data00/footage_converted
+../sync/sync-converted push
+../sync/sync-converted clear-ops
+```
+
 ## Files
+
+- `apply_auto.py` — writes the Auto looks queued in the viewer to
+  `<original>.chronicle.json` sidecars next to the SOURCE originals (which are not
+  modified) and deletes the converted `.jpg` so `2encode` regenerates it. Safe to
+  rerun. Keep the sidecars with the originals: they are the only lasting copy of
+  the edits. Turning Auto off removes the sidecar. `delete_marked.py` removes them together with their original.
 
 - `delete_marked.py` — reads the marked rows straight from the pulled DB copy
   (`--from-db`, default `~/.cache/chronicle/photoframe.sqlite`; `CHRONICLE_MARKS_DB`

@@ -80,6 +80,16 @@ rows from the Pi's *live* DB (M1 never writes into that DB directly — only
 the Pi's own Flask app and `cli.py` do). Run `clear-ops` only after the push
 has actually delivered the rotated file, never before.
 
+**Auto** takes the same round trip. The button measures the photo and picks levels
+(removes haze), a midtone lift (up to +45%, for dark photos) and a colour boost (up to
++25%, for muted photos). Tap again to turn it off. **Auto set** does this for every
+photo in the current set, each measured separately; once all are on, it turns all off.
+
+The change shows straight away, as a browser filter. On the desktop,
+`prune/apply_auto.py` stores the numbers in a sidecar next to the original
+(`IMG_1907.CR3.chronicle.json`) and `2encode` bakes them in. Turning Auto off after
+that only shows at the next sync, since the host has no unadjusted copy.
+
 ## Configuration (environment variables, with defaults)
 
 | Var | Default | Meaning |
@@ -126,6 +136,7 @@ mkdir -p ~/.config/systemd/user
 cp systemd/chronicle-viewer.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now chronicle-viewer.service
+loginctl enable-linger "$USER"   # so it runs without an active login
 ```
 
 ### Viewer (desktop autostart)
@@ -162,7 +173,6 @@ install that first):
 cp systemd/photoframe-kiosk.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now photoframe-kiosk.service
-loginctl enable-linger "$USER"   # so it runs without an active login
 loginctl enable-linger "$USER"   # so the units run without an active login
 ```
 

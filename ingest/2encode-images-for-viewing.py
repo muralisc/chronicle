@@ -5,6 +5,9 @@ source directory tree. Copies EXIF tags onto the converted JPEG (ImageMagick
 drops them) and, when the source has no date, infers one from a YYYY_MM_DD
 folder in the path. Feeds lightweight viewers (Immich, Raspberry Pi).
 
+A <original>.chronicle.json sidecar next to the source, if present, holds the
+look chosen with the viewer's Auto button; it is applied on every (re)encode.
+
 Usage:
     2encode-images-for-viewing.py --src ~/data00/footage --dst ~/data00/footage_converted -n
     2encode-images-for-viewing.py -s ~/data00/footage -d ~/data00/footage_converted -j 8
@@ -23,6 +26,7 @@ import click
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "common"))
+import auto_look
 from media_common import (
     Stats,
     console,
@@ -102,6 +106,9 @@ def convert_one(
         is_raw = f.suffix.lower().lstrip(".") in RAW_EXTS
         is_heic = f.suffix.lower().lstrip(".") == "heic"
 
+        # Raises on a broken sidecar: fail this file rather than lose its edits.
+        look = auto_look.magick_args(auto_look.load(f))
+
         rawtherapee_used = converter == "rawtherapee" and is_raw
         if rawtherapee_used:
             # Demosaic to a full-res temp JPEG, then resize with magick. Avoids
@@ -109,9 +116,9 @@ def convert_one(
             fd, tmp = tempfile.mkstemp(suffix=".jpg")
             os.close(fd)
             _run(["rawtherapee-cli", "-o", tmp, "-j92", "-js1", "-Y", "-c", str(f)])
-            _run(["magick", tmp, "-resize", geometry, "-quality", str(quality), str(dst)])
+            _run(["magick", tmp, "-resize", geometry, *look, "-quality", str(quality), str(dst)])
         else:
-            _run(["magick", str(f), "-resize", geometry, "-quality", str(quality), str(dst)])
+            _run(["magick", str(f), "-resize", geometry, *look, "-quality", str(quality), str(dst)])
 
         # magick drops most metadata — copy it back from the source.
         # -m ignores minor errors (e.g. Pixel's incomplete extended XMP) that

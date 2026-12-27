@@ -22,7 +22,7 @@ frame. See `README.md` for the user-facing overview.
   photos, they mean the host.
 - **Delete-marks live only in M2's sqlite DB.** M2 never runs extraction logic;
   M1 pulls a copy of the DB and reads it.
-- **Pending photo-edit operations (currently: rotate fixes) live in the same
+- **Pending photo-edit operations (rotate fixes, Auto look) live in the same
   M2 sqlite DB, in a `pending_operations` table.** M1 pulls the same DB copy
   (no separate sync step), applies each op to the SOURCE original (EXIF
   `Orientation` only — never touching `footage_converted` directly), then
@@ -66,6 +66,14 @@ M1  prune/apply_rotations.py apply      reads pending rotate ops; writes EXIF Or
 M1  ingest/2encode-images-for-viewing.py regenerates the converted files apply_rotations.py deleted
 M1  sync/sync-converted push            delivers the regenerated converted files to M2
 M1  sync/sync-converted clear-ops       tells M2 to drop the pending_operations rows just applied
+
+# auto cycle (the viewer's Auto button, same pulled DB; can share one
+# pull-marks, encode, push and clear-ops with the rotate cycle):
+M1  sync/sync-converted pull-marks
+M1  prune/apply_auto.py apply               write <original>.chronicle.json next to SOURCE (confirm)
+M1  ingest/2encode-images-for-viewing.py    regenerate converted from the original + sidecar
+M1  sync/sync-converted push
+M1  sync/sync-converted clear-ops
 
 # dedupe cycle, on M1 (independent, own local-only dedupe.sqlite -- no pull step):
 M1  dedupe/find_duplicates.py           hashes footage_converted, writes groups to dedupe.sqlite
@@ -114,6 +122,18 @@ M1  sync/sync-converted push            --delete propagates removals + reindexes
   `magick`/`exiftool`), and reuses the same pulled DB (`CHRONICLE_MARKS_DB`)
   as `delete_marked.py` rather than a separate sync step, since
   `pending_operations` lives in the same M2 sqlite file as delete-marks.
+- **The Auto look lives in a sidecar, `<original filename>.chronicle.json`, next to
+  the SOURCE original** (`common/auto_look.py`). It is the lasting record: `2encode`
+  applies it on every encode, so `footage_converted` can be wiped and rebuilt
+  without losing edits, and originals are never modified. A broken sidecar fails
+  that file's encode instead of dropping the edit.
+- **Auto's numbers are measured once, in the browser** (`measureAuto()` in
+  `viewer/static/slideshow.js`), then stored. Change `RECIPE` there whenever the
+  measurement changes. How the numbers are applied exists twice and must stay
+  identical: `autoFilter()` (preview) and `magick_args()` in `common/auto_look.py`.
+- **A pending `auto` row is the wanted end state** (JSON look, or `null` for off), at
+  most one per photo. `clear-ops` copies it to `photos.auto_applied`, which tells
+  the viewer the file already has the look, so it isn't previewed or measured twice.
 - **`dedupe/` duplicates the stem-glob `_resolve`/`_is_image_file` helper and
   the `RAW_EXTS` constant a third time** (`delete_marked.py` and
   `apply_rotations.py` already each have their own copy) rather than

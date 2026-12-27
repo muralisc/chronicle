@@ -37,23 +37,35 @@ def _close_conn(exc):
         conn.close()
 
 
+def _photo_url(row):
+    # Versioned by mtime, so a page that stays open for weeks (the kiosk) picks up
+    # a re-encoded file instead of reusing the image it already has in memory.
+    try:
+        version = (config.CONVERTED / row["rel_path"]).stat().st_mtime_ns
+    except OSError:
+        version = 0
+    return f"/photo/{row['id']}?v={version}"
+
+
 def _subset_payload(conn, rows):
     today_year = date.today().year
     ids = [r["id"] for r in rows]
     net = db.pending_rotate_degrees(conn, ids)
+    auto = db.auto_states(conn, ids)
     payload = []
     for r in rows:
         photo_year = int(r["photo_date"][:4])
         payload.append(
             {
                 "id": r["id"],
-                "url": f"/photo/{r['id']}",
+                "url": _photo_url(r),
                 "date": r["photo_date"],
                 "years_ago": today_year - photo_year,
                 "rel_path": r["rel_path"],
                 "marked": bool(r["marked_for_delete"]),
                 "rotate_deg": net.get(r["id"], 0),
                 "private": bool(r["is_private"]),
+                **auto[r["id"]],
             }
         )
     return payload
@@ -139,6 +151,25 @@ def api_rotate(photo_id):
         abort(404)
     log.info("photo %s queued rotate +%s deg (net now %s)", photo_id, deg, net)
     return jsonify({"id": photo_id, "rotate_deg": net})
+
+
+@app.route("/api/auto/<int:photo_id>", methods=["POST"])
+def api_auto(photo_id):
+    """Body: {"auto": {recipe, black, white, gamma, saturation}} or {"auto": null} for off."""
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or "auto" not in body:
+        abort(400)
+    try:
+        look = None if body["auto"] is None else db.parse_auto(body["auto"])
+        state = db.queue_auto_op(_get_conn(), photo_id, look)
+    except ValueError as e:
+        log.warning("bad auto look for photo %s: %s", photo_id, e)
+        abort(400)
+    except KeyError:
+        log.warning("auto requested for unknown photo %s", photo_id)
+        abort(404)
+    log.info("photo %s auto now %s", photo_id, look or "off")
+    return jsonify({"id": photo_id, **state})
 
 
 @app.route("/api/mark/<int:photo_id>", methods=["POST"])

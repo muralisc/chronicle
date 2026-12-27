@@ -111,7 +111,7 @@ html, body {
 #path { cursor: pointer; }
 #path.copied { opacity: 1; color: #7CFC9C; }
 
-#controls { display: flex; gap: 1rem; }
+#controls { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 1rem; }
 
 .btn {
   cursor: pointer;
@@ -133,7 +133,12 @@ html, body {
 }
 #caption-toggle-btn[aria-pressed="false"] { opacity: 0.5; }
 
-/* Phones (e.g. iPhone 16, 393px wide): seven 8rem buttons in one non-wrapping
+/* Smaller desktop screens: keep the buttons on one row. */
+@media (max-width: 1450px) {
+  .btn { min-width: 0; padding: 0.7rem 1rem; }
+}
+
+/* Phones (e.g. iPhone 16, 393px wide): these 8rem buttons in one non-wrapping
    row overflowed off the left edge. Use a compact 4-column grid on a solid bar,
    clear of the home indicator. */
 @media (max-width: 700px) {

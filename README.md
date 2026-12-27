@@ -49,6 +49,14 @@ M1  prune/apply_rotations.py apply          write EXIF Orientation on SOURCE onl
 M1  ingest/2encode-images-for-viewing.py    regenerate converted files apply_rotations.py deleted
 M1  sync/sync-converted push                deliver the regenerated converted files -> M2
 M1  sync/sync-converted clear-ops           tell M2 to drop the applied pending_operations rows
+
+# auto cycle (the viewer's Auto button, same pulled DB; can share one
+# pull-marks, encode, push and clear-ops with the rotate cycle):
+M1  sync/sync-converted pull-marks
+M1  prune/apply_auto.py apply               write <original>.chronicle.json next to SOURCE (confirm)
+M1  ingest/2encode-images-for-viewing.py    regenerate converted from the original + sidecar
+M1  sync/sync-converted push
+M1  sync/sync-converted clear-ops
 ```
 
 ## Layout

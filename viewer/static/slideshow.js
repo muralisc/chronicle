@@ -121,6 +121,91 @@
     dwellFill.style.width = "100%";
   }
 
+  // --- Auto look ------------------------------------------------------------
+  // Measures the photo and picks four numbers. They are stored, previewed here as
+  // an SVG filter, and later baked in on M1 with ImageMagick. When changing the
+  // measurement or its limits, also change RECIPE: it is saved with the numbers.
+  const RECIPE = "auto-1";
+  const LUMA = [0.213, 0.715, 0.072];
+  const autoBtn = document.getElementById("auto-btn");
+  const autoSetBtn = document.getElementById("auto-set-btn");
+
+  function measureAuto(imgEl) {
+    const scale = Math.min(1, 256 / Math.max(imgEl.naturalWidth, imgEl.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(imgEl.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(imgEl.naturalHeight * scale));
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(imgEl, 0, 0, canvas.width, canvas.height);
+    const d = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const n = d.length / 4;
+    const luma = new Float32Array(n), brightest = new Float32Array(n);
+    let chroma = 0;
+    for (let i = 0; i < n; i++) {
+      const r = d[4 * i] / 255, g = d[4 * i + 1] / 255, b = d[4 * i + 2] / 255;
+      luma[i] = LUMA[0] * r + LUMA[1] * g + LUMA[2] * b;
+      brightest[i] = Math.max(r, g, b);
+      chroma += (brightest[i] - Math.min(r, g, b)) / n;
+    }
+    luma.sort();
+    brightest.sort();
+    // Levels: most of the way to full range, ignoring 0.5% of pixels at each end.
+    const black = 0.8 * Math.min(luma[Math.floor(0.005 * n)], 0.08);
+    const white = 1 - 0.8 * Math.min(1 - brightest[Math.floor(0.995 * n)], 0.15);
+    // Midtones: lift the median towards 0.46, never darken, at most +45%.
+    const median = Math.min(Math.max((luma[Math.floor(n / 2)] - black) / (white - black), 0.01), 0.99);
+    const gamma = median >= 0.46 ? 1
+      : Math.min(1.45, 1 + 0.9 * (Math.log(median) / Math.log(0.46) - 1));
+    // Colour: up to +25% for muted photos, nothing for colourful ones.
+    const saturation = 1 + 0.25 * Math.min(Math.max((0.30 - chroma) / 0.20, 0), 1);
+    const round = (x) => Math.round(x * 1000) / 1000;
+    return { recipe: RECIPE, black: round(black), white: round(white), gamma: round(gamma), saturation: round(saturation) };
+  }
+
+  // Must stay identical to magick_args() in common/auto_look.py.
+  function autoFilter(id, a) {
+    const range = a.white - a.black, sat = a.saturation;
+    const matrix = [0, 1, 2].map((row) =>
+      LUMA.map((l, col) => l * (1 - sat) + (row === col ? sat : 0)).join(" ") + " 0 0",
+    ).join(" ") + " 0 0 0 1 0";
+    const perChannel = (attrs) =>
+      "<feComponentTransfer>" + ["R", "G", "B"].map((ch) => `<feFunc${ch} ${attrs}/>`).join("") + "</feComponentTransfer>";
+    return `<svg width="0" height="0"><filter id="${id}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">` +
+      perChannel(`type="linear" slope="${1 / range}" intercept="${-a.black / range}"`) +
+      perChannel(`type="gamma" amplitude="1" exponent="${1 / a.gamma}" offset="0"`) +
+      `<feColorMatrix type="matrix" values="${matrix}"/></filter></svg>`;
+  }
+
+  const filterHost = document.createElement("div");
+  filterHost.style.cssText = "position:absolute;width:0;height:0;overflow:hidden";
+  document.body.appendChild(filterHost);
+
+  // Preview Auto on an <img>, unless the file already has it baked in. A baked
+  // look that was turned off stays visible until the next sync.
+  let filterSeq = 0;
+  function applyAuto(imgEl, photo) {
+    if (imgEl.filterEl) imgEl.filterEl.remove();
+    imgEl.filterEl = null;
+    imgEl.style.filter = "";
+    if (!photo.auto || photo.auto_baked) return;
+    const id = `auto-${++filterSeq}`;
+    const el = document.createElement("div");
+    el.innerHTML = autoFilter(id, photo.auto);
+    filterHost.appendChild(el);
+    imgEl.filterEl = el;
+    imgEl.style.filter = `url(#${id})`;
+  }
+
+  function updateAutoBtns() {
+    if (!autoBtn || !current) return;   // no buttons: page from before an upgrade
+    autoBtn.textContent = current.auto ? "Auto: on" : current.auto_baked ? "Auto: off at sync" : "Auto";
+    autoBtn.setAttribute("aria-pressed", current.auto ? "true" : "false");
+    const all = subset.every((p) => p.auto);
+    autoSetBtn.textContent = all ? "Auto set: on" : "Auto set";
+    autoSetBtn.setAttribute("aria-pressed", all ? "true" : "false");
+  }
+
   function setOverlay(photo) {
     counterEl.textContent = `${index + 1} / ${subset.length}`;
     dateEl.textContent = photo.date;
@@ -132,6 +217,7 @@
     nextRefreshEl.textContent = nextRefreshText();
     deleteBtn.setAttribute("aria-pressed", photo.marked ? "true" : "false");
     privateBtn.setAttribute("aria-pressed", photo.private ? "true" : "false");
+    updateAutoBtns();
   }
 
   function show(i) {
@@ -148,6 +234,7 @@
     };
     backImg.src = photo.url;
     applyRotateClass(backImg, photo.rotate_deg || 0);
+    applyAuto(backImg, photo);
     startKenBurns(backImg, photo.rotate_deg || 0);
     setOverlay(photo);
     resetDwellBar();
@@ -238,6 +325,62 @@
     privateBtn.setAttribute("aria-pressed", data.private ? "true" : "false");
   });
 
+  async function setAuto(photo, on) {
+    let look = null;
+    if (on) {
+      if (photo.auto_baked) {
+        look = photo.auto_baked;   // the file already has it; measuring it again would be wrong
+      } else {
+        const img = new Image();
+        img.src = photo.url;
+        await img.decode();
+        look = measureAuto(img);
+      }
+    }
+    const res = await fetch(`/api/auto/${photo.id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ auto: look }),
+    });
+    if (!res.ok) throw new Error("auto failed: " + res.status);
+    const data = await res.json();
+    photo.auto = data.auto;
+    photo.auto_baked = data.auto_baked;
+    if (photo === current) applyAuto(imgs.find((el) => el.src.endsWith(photo.url)) || imgs[front], photo);
+  }
+
+  let autoBusy = false;
+  async function runAuto(btn, photos, on) {
+    if (autoBusy) return;
+    autoBusy = true;
+    btn.textContent = "Working…";
+    let failed = 0;
+    for (const photo of photos) {
+      try {
+        await setAuto(photo, on);
+      } catch (e) {
+        console.error(e);
+        failed++;
+      }
+    }
+    autoBusy = false;
+    updateAutoBtns();
+    if (failed) btn.textContent = `${failed} failed`;
+  }
+
+  if (autoBtn && autoSetBtn) {
+    autoBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      if (current) runAuto(autoBtn, [current], !current.auto);
+    });
+    // Turns Auto on for the photos that lack it; once all have it, off for all.
+    autoSetBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const off = subset.filter((p) => !p.auto);
+      if (subset.length) runAuto(autoSetBtn, off.length ? off : [...subset], off.length > 0);
+    });
+  }
+
   // Force a fresh subset right now, without waiting for the refresh window.
   newSetBtn.addEventListener("click", async (ev) => {
     ev.stopPropagation();
@@ -324,7 +467,9 @@
   // CSS :hover, because a touchscreen that emulates a mouse (Raspberry Pi desktop)
   // leaves the pointer where the last tap was, so :hover would never end.
   let hideTimer = null;
+  let shownAt = 0;
   function flashOverlay() {
+    if (!overlay.classList.contains("show")) shownAt = performance.now();
     overlay.classList.add("show");
     clearTimeout(hideTimer);
     hideTimer = setTimeout(() => overlay.classList.remove("show"), 4000);
@@ -354,5 +499,3 @@
 
   start();
 })();
-  let shownAt = 0;
-    if (!overlay.classList.contains("show")) shownAt = performance.now();

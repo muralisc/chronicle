@@ -10,8 +10,10 @@
 #                               delete tools read the marked rows straight from it.
 #   sync-converted clear-ops    tell M2 to delete pending_operations rows M1 has
 #                               already applied to SOURCE (reads
-#                               $CHRONICLE_ROTATE_IDS_FILE, written by
-#                               prune/apply_rotations.py apply). Run this only
+#                               $CHRONICLE_ROTATE_IDS_FILE and
+#                               $CHRONICLE_AUTO_IDS_FILE, written by
+#                               prune/apply_rotations.py apply and
+#                               prune/apply_auto.py apply). Run this only
 #                               after a push has delivered the regenerated
 #                               converted file -- otherwise M2 forgets an op
 #                               whose effect was never actually delivered.
@@ -21,7 +23,8 @@
 #
 # A full rotate cycle: pull-marks -> prune/apply_rotations.py apply ->
 # ingest/2encode-images-for-viewing.py (regenerates deleted converted files) ->
-# push -> clear-ops.
+# push -> clear-ops. An auto cycle is the same with prune/apply_auto.py;
+# both can share one pull, one encode, one push and one clear-ops.
 #
 # Usage:
 #   sync-converted push
@@ -118,13 +121,18 @@ cmd_pull_marks() {
 }
 
 cmd_clear_ops() {
-  local ids_file="${CHRONICLE_ROTATE_IDS_FILE:-$HOME/.cache/chronicle/chronicle-rotate-applied-ids.txt}"
-  if [[ ! -s "$ids_file" ]]; then
-    echo "No pending rotate-op ids to clear ($ids_file empty or missing)."
-    return 0
-  fi
-  echo -e "Clearing $(wc -l < "$ids_file") applied pending_operations row(s) on ${BLUE}${M2_HOST}${RESET}..."
-  remote_cli clear-ops < "$ids_file"
+  local ids_file
+  for ids_file in \
+    "${CHRONICLE_ROTATE_IDS_FILE:-$HOME/.cache/chronicle/chronicle-rotate-applied-ids.txt}" \
+    "${CHRONICLE_AUTO_IDS_FILE:-$HOME/.cache/chronicle/chronicle-auto-applied-ids.txt}"
+  do
+    if [[ ! -s "$ids_file" ]]; then
+      echo "No applied op ids to clear in $ids_file."
+      continue
+    fi
+    echo -e "Clearing $(wc -l < "$ids_file") applied pending_operations row(s) on ${BLUE}${M2_HOST}${RESET}..."
+    remote_cli clear-ops < "$ids_file"
+  done
   echo "Done."
 }
 

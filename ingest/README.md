@@ -32,6 +32,9 @@ venv/bin/python 2encode-images-for-viewing.py \
     --ignore 'murali_kuru_marriage'
 ```
 
+If `<original filename>.chronicle.json` exists next to an original, the Auto look
+in it is applied during the encode. See `../prune/apply_auto.py`.
+
 ## Verbose semantics (`-v` / `-vv` / `-vvv`)
 
 Both ingest scripts (and `../prune/3prune-orphaned-converted.py`) share the same

@@ -5,6 +5,7 @@ are stored *relative to* ``$CONVERTED`` so the same database resolves on the Pi
 and on the desktop even though they mount the converted tree at different points.
 """
 
+import json
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -20,7 +21,8 @@ CREATE TABLE IF NOT EXISTS photos (
     marked_for_delete INTEGER NOT NULL DEFAULT 0,
     marked_ts         TEXT,
     is_private        INTEGER NOT NULL DEFAULT 0,
-    private_ts        TEXT
+    private_ts        TEXT,
+    auto_applied      TEXT                    -- JSON look baked into the converted file
 );
 
 CREATE TABLE IF NOT EXISTS subset (
@@ -44,8 +46,9 @@ CREATE TABLE IF NOT EXISTS subset_meta (
 CREATE TABLE IF NOT EXISTS pending_operations (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     photo_id   INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
-    op         TEXT NOT NULL,          -- 'rotate_90' | 'rotate_180' | 'rotate_270'
-    created_ts TEXT NOT NULL
+    op         TEXT NOT NULL,          -- 'rotate_90' | 'rotate_180' | 'rotate_270' | 'auto'
+    created_ts TEXT NOT NULL,
+    payload    TEXT                    -- 'auto' only: JSON look, or null for off
 );
 
 CREATE INDEX IF NOT EXISTS idx_photos_date ON photos(photo_date);
@@ -54,6 +57,9 @@ CREATE INDEX IF NOT EXISTS idx_pending_operations_photo ON pending_operations(ph
 """
 
 _ROTATE_DEGREES = (90, 180, 270)
+
+# The Auto look: name -> (min, max). Keep in sync with common/auto_look.py (M1).
+AUTO_RANGES = {"black": (0.0, 0.4), "white": (0.6, 1.0), "gamma": (0.4, 2.5), "saturation": (0.0, 2.5)}
 
 
 def now_iso() -> str:
@@ -73,6 +79,10 @@ def connect(db_path: Path) -> sqlite3.Connection:
 
 def init_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    # Columns added for the Auto look; older DBs lack them.
+    for table, column in (("pending_operations", "payload"), ("photos", "auto_applied")):
+        if column not in {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
     conn.commit()
 
 
@@ -142,12 +152,68 @@ def pending_rotate_degrees(conn: sqlite3.Connection, photo_ids: list[int]) -> di
     return totals
 
 
+def parse_auto(raw) -> dict:
+    """Validate a look from the client; raises ValueError."""
+    if not isinstance(raw, dict) or set(raw) != {"recipe", *AUTO_RANGES}:
+        raise ValueError(f"expected exactly recipe, {', '.join(AUTO_RANGES)}")
+    if not isinstance(raw["recipe"], str) or not 0 < len(raw["recipe"]) <= 40:
+        raise ValueError("recipe must be a short string")
+    for name, (lo, hi) in AUTO_RANGES.items():
+        value = raw[name]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not lo <= value <= hi:
+            raise ValueError(f"{name} must be a number in {lo}..{hi}")
+    return raw
+
+
+def queue_auto_op(conn: sqlite3.Connection, photo_id: int, look: dict | None) -> dict:
+    """Queue the wanted Auto look (None = off), replacing any choice still pending.
+
+    The row is the wanted end state, not a change, and "off" is queued even for a
+    photo that never had Auto delivered: M1 may already have pulled the "on".
+    Returns the photo's new state, as auto_states() does."""
+    if get_photo(conn, photo_id) is None:
+        raise KeyError(f"no photo with id {photo_id}")
+    conn.execute("DELETE FROM pending_operations WHERE photo_id = ? AND op = 'auto'", (photo_id,))
+    conn.execute(
+        "INSERT INTO pending_operations (photo_id, op, created_ts, payload) VALUES (?, 'auto', ?, ?)",
+        (photo_id, now_iso(), json.dumps(look)),
+    )
+    conn.commit()
+    return auto_states(conn, [photo_id])[photo_id]
+
+
+def auto_states(conn: sqlite3.Connection, photo_ids: list[int]) -> dict[int, dict]:
+    """{photo_id: {"auto": wanted look | None, "auto_baked": look in the file | None}}."""
+    if not photo_ids:
+        return {}
+    placeholders = ",".join("?" * len(photo_ids))
+    rows = conn.execute(
+        "SELECT p.id, p.auto_applied, po.id AS op_id, po.payload FROM photos p "
+        "LEFT JOIN pending_operations po ON po.photo_id = p.id AND po.op = 'auto' "
+        f"WHERE p.id IN ({placeholders})",
+        photo_ids,
+    ).fetchall()
+    out = {}
+    for r in rows:
+        baked = json.loads(r["auto_applied"]) if r["auto_applied"] else None
+        wanted = json.loads(r["payload"]) if r["op_id"] is not None else baked
+        out[r["id"]] = {"auto": wanted, "auto_baked": baked}
+    return out
+
+
 def clear_pending_operations(conn: sqlite3.Connection, op_ids: list[int]) -> int:
     """Delete specific pending_operations rows by id. Returns rows actually
     deleted -- fewer than requested is not an error (a row may already be gone)."""
     if not op_ids:
         return 0
     placeholders = ",".join("?" * len(op_ids))
+    # A cleared Auto choice has been delivered: remember what the file now contains.
+    for r in conn.execute(
+        f"SELECT photo_id, payload FROM pending_operations WHERE op = 'auto' AND id IN ({placeholders})",
+        op_ids,
+    ).fetchall():
+        look = None if r["payload"] == "null" else r["payload"]
+        conn.execute("UPDATE photos SET auto_applied = ? WHERE id = ?", (look, r["photo_id"]))
     cur = conn.execute(f"DELETE FROM pending_operations WHERE id IN ({placeholders})", op_ids)
     conn.commit()
     return cur.rowcount
@@ -204,9 +270,11 @@ def get_stats(conn: sqlite3.Connection) -> dict:
         "SELECT COUNT(*) FROM photos WHERE marked_for_delete = 1"
     ).fetchone()[0]
     private = conn.execute("SELECT COUNT(*) FROM photos WHERE is_private = 1").fetchone()[0]
-    pending_rotate_ops = conn.execute("SELECT COUNT(*) FROM pending_operations").fetchone()[0]
+    pending_rotate_ops = conn.execute(
+        "SELECT COUNT(*) FROM pending_operations WHERE op LIKE 'rotate_%'"
+    ).fetchone()[0]
     pending_rotate_photos = conn.execute(
-        "SELECT COUNT(DISTINCT photo_id) FROM pending_operations"
+        "SELECT COUNT(DISTINCT photo_id) FROM pending_operations WHERE op LIKE 'rotate_%'"
     ).fetchone()[0]
     return {
         "total": total,
@@ -223,4 +291,10 @@ def get_stats(conn: sqlite3.Connection) -> dict:
         "private": private,
         "pending_rotate_ops": pending_rotate_ops,
         "pending_rotate_photos": pending_rotate_photos,
+        "auto_delivered": conn.execute(
+            "SELECT COUNT(*) FROM photos WHERE auto_applied IS NOT NULL"
+        ).fetchone()[0],
+        "auto_pending": conn.execute(
+            "SELECT COUNT(*) FROM pending_operations WHERE op = 'auto'"
+        ).fetchone()[0],
     }
