@@ -4,6 +4,8 @@
   const SLIDE_MS = (window.SLIDE_SECONDS || 60) * 1000;
   const KB_MAX_SCALE = 1.30;
   const KB_PAN_PCT = 2;
+  // Portrait photo on a landscape screen: when each step ends, as a share of the dwell.
+  const PORTRAIT_STEPS = { whole: 0.13, zoomedIn: 0.26, holdTop: 0.32, panned: 0.82, zoomedOut: 0.95 };
 
   const imgs = [document.getElementById("img-a"), document.getElementById("img-b")];
   const dateEl = document.getElementById("date");
@@ -95,11 +97,48 @@
     imgEl.classList.add("rot-" + (((deg % 360) + 360) % 360));
   }
 
-  // Slow randomized pan/zoom over the full dwell time. Owns the whole
-  // `transform` (including rotation) for the duration of the animation, so
-  // it must be restarted whenever the photo or its rotation changes.
+  // How much to enlarge a fitted portrait photo so it fills the screen's width.
+  // 0 if the photo (as shown, after rotation) or the screen isn't the right shape.
+  function portraitFillScale(imgEl, deg) {
+    const sideways = deg % 180 !== 0;
+    const w = sideways ? imgEl.naturalHeight : imgEl.naturalWidth;
+    const h = sideways ? imgEl.naturalWidth : imgEl.naturalHeight;
+    if (!w || h <= w || window.innerWidth <= window.innerHeight) return 0;
+    return (window.innerWidth / window.innerHeight) * (h / w);
+  }
+
+  // Whole photo, zoom to full width at the top, drift down, back to the whole photo.
+  function portraitKeyframes(deg, fill) {
+    // The shift comes before rotate(), so it is always vertical on the screen.
+    const at = (shiftVh, scale) =>
+      `translate(-50%, -50%) translateY(${shiftVh}vh) rotate(${deg}deg) scale(${scale})`;
+    const edge = 50 * (fill - 1);   // shift that lines the photo's edge up with the screen's
+    const whole = at(0, 1), top = at(edge, fill), bottom = at(-edge, fill);
+    const t = PORTRAIT_STEPS, easing = "ease-in-out";
+    return [
+      { transform: whole, offset: 0 },
+      { transform: whole, offset: t.whole, easing },
+      { transform: top, offset: t.zoomedIn },
+      { transform: top, offset: t.holdTop, easing },
+      { transform: bottom, offset: t.panned, easing },
+      { transform: whole, offset: t.zoomedOut },
+      { transform: whole, offset: 1 },
+    ];
+  }
+
+  // Slow pan/zoom over the full dwell time. Owns the whole `transform`
+  // (including rotation) for the duration of the animation, so it must be
+  // restarted whenever the photo or its rotation changes. The photo must be
+  // loaded: its shape decides the movement.
   function startKenBurns(imgEl, deg) {
-    imgEl.getAnimations().forEach((a) => a.cancel());
+    imgEl.getAnimations().forEach((a) => {
+      if (!(a instanceof CSSTransition)) a.cancel();   // leave the opacity fade alone
+    });
+    const fill = portraitFillScale(imgEl, deg);
+    if (fill) {
+      imgEl.animate(portraitKeyframes(deg, fill), { duration: SLIDE_MS, fill: "forwards" });
+      return;
+    }
     const base = `translate(-50%, -50%) rotate(${deg}deg)`;
     const zoomIn = Math.random() < 0.5;
     const panX = (Math.random() < 0.5 ? 1 : -1) * KB_PAN_PCT;
@@ -228,6 +267,7 @@
     const back = 1 - front;
     const backImg = imgs[back];
     backImg.onload = () => {
+      startKenBurns(backImg, photo.rotate_deg || 0);
       backImg.classList.add("visible");
       imgs[front].classList.remove("visible");
       front = back;
@@ -235,7 +275,6 @@
     backImg.src = photo.url;
     applyRotateClass(backImg, photo.rotate_deg || 0);
     applyAuto(backImg, photo);
-    startKenBurns(backImg, photo.rotate_deg || 0);
     setOverlay(photo);
     resetDwellBar();
   }
